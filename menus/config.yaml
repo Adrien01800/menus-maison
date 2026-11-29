@@ -1,5 +1,5 @@
 name: Menus de la maison
-version: "0.2.0"
+version: "0.2.1"
 slug: menus
 description: Menus de la semaine en cartes, liste de courses par rayon, tri avant le drive.
 url: https://github.com/Adrien01800/menus-maison
@@ -11,6 +11,7 @@ ingress: true
 ingress_port: 8099
 panel_icon: mdi:silverware-fork-knife
 panel_title: Menus
+panel_admin: false
 homeassistant_api: true
 options:
   gemini_api_key: ""
