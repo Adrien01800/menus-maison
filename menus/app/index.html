@@ -49,8 +49,10 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .photo{aspect-ratio:4/3;max-width:100%;display:flex;align-items:flex-end;padding:10px;color:#fff;font-family:var(--display);font-size:30px;font-weight:700;position:relative}
 .photo.empty{background:var(--chip);color:var(--muted);font-size:15px;font-family:var(--body);font-weight:500}
 .pill{position:absolute;top:8px;font-family:var(--body);font-size:12px;font-weight:600;background:rgba(0,0,0,.3);color:#fff;padding:2px 8px;border-radius:20px;border:0}
-.pill.day{left:10px;letter-spacing:.06em;text-transform:uppercase}
-.pill.lock{right:8px;cursor:pointer}
+.pill.day{left:10px;letter-spacing:.06em;text-transform:uppercase;max-width:calc(100% - 64px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill.lock{right:8px;top:6px;cursor:pointer;width:36px;height:36px;padding:0;display:flex;align-items:center;justify-content:center;border-radius:50%}
+.pill.lock svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.card.locked .pill.lock{background:var(--accent);color:var(--accent-ink)}
 .photo.empty .pill{background:var(--line);color:var(--ink)}
 .cbody{padding:10px 12px 12px;display:flex;flex-direction:column;gap:6px;flex:1}
 .cname{font-weight:600;line-height:1.3}
@@ -105,7 +107,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 
   <section id="v-semaine" role="tabpanel" aria-labelledby="tab-semaine" style="display:flex;flex-direction:column;gap:14px">
     <div class="bar">
-      <p class="note" style="margin:0">Touchez « Changer » pour remplacer un plat, « + Midi » pour ajouter un repas le midi. Les plats verrouillés restent quand on relance une proposition.</p>
+      <p class="note" style="margin:0">Touchez « Changer » pour remplacer un plat, « + Midi » pour ajouter un repas le midi. Le cadenas garde un plat quand on relance une proposition.</p>
       <div class="btns">
         <button id="propose" class="primary">Proposer la semaine</button>
         <button id="validate">Valider et voir les courses</button>
@@ -199,11 +201,13 @@ function normPlan(p){const days=[...(p?.days||[])],locked=[...(p?.locked||[])];w
   const midiOn=Array.isArray(p?.midiOn)&&p.midiOn.length===7?[...p.midiOn]:[false,false,false,false,false,true,true];const pers=[...(p?.pers||[])].map(x=>Math.min(20,Math.max(1,parseInt(x)||3)));while(pers.length<N)pers.push(3);
   return{days:days.slice(0,N),locked:locked.slice(0,N).map(Boolean),midiOn,pers:pers.slice(0,N)}}
 plan=normPlan(null);
+const SHORT=["Lun.","Mar.","Mer.","Jeu.","Ven.","Sam.","Dim."];
+const pillTxt=i=>{const split=plan.midiOn[dayOf(i)];const d=split||isToday(i)?SHORT[dayOf(i)]:DAYS[dayOf(i)];return (isToday(i)?"Auj. · ":"")+d+(split?(isMidi(i)?" midi":" soir"):"")};
 const isToday=i=>week===thisWeek&&dayOf(i)===(new Date().getDay()+6)%7;
 function slotCard(i){const id=plan.days[i],r=recipes[id],L=plan.locked[i],lab=esc((isToday(i)?"Aujourd'hui · ":"")+slotName(i)),tc=isToday(i)?" today":"";
   const extra=isMidi(i)?`<button class="ghost" data-midioff="${dayOf(i)}" aria-label="Retirer le midi du ${esc(DAYS[dayOf(i)])}">Retirer</button>`:(plan.midiOn[i]?`<button class="ghost" data-clear="${i}" aria-label="Vider ${lab}">Vider</button>`:`<button class="ghost" data-midion="${i}" aria-label="Ajouter un midi le ${esc(DAYS[i])}">+ Midi</button>`);
-  if(!r)return `<article class="card${tc}"><div class="photo empty"><span class="pill day">${lab}</span>Pas de plat</div><div class="cbody"><div class="cname">${isMidi(i)?"Midi libre":"Soir libre"}</div><div class="meta">Restes, resto, improvisation</div><div class="row"><button data-swap="${i}">Choisir</button>${extra}</div></div></article>`;
-  return `<article class="card${L?" locked":""}${tc}"><div class="photo" style="background:${r.photo?`linear-gradient(180deg,rgba(0,0,0,.05),rgba(0,0,0,.45)),center/cover url('${esc(r.photo)}')`:`linear-gradient(150deg,var(${tone(id)}),color-mix(in srgb,var(${tone(id)}) 55%,#000))`}"><span class="pill day">${lab}</span><button class="pill lock" data-lock="${i}" aria-pressed="${L}" aria-label="${L?"Déverrouiller":"Verrouiller"} ${lab}">${L?"Verrouillé":"Verrouiller"}</button>${r.photo?"":esc(initials(r.name))}</div>
+  if(!r)return `<article class="card${tc}"><div class="photo empty"><span class="pill day">${esc(pillTxt(i))}</span>Pas de plat</div><div class="cbody"><div class="cname">${isMidi(i)?"Midi libre":"Soir libre"}</div><div class="meta">Restes, resto, improvisation</div><div class="row"><button data-swap="${i}">Choisir</button>${extra}</div></div></article>`;
+  return `<article class="card${L?" locked":""}${tc}"><div class="photo" style="background:${r.photo?`linear-gradient(180deg,rgba(0,0,0,.05),rgba(0,0,0,.45)),center/cover url('${esc(r.photo)}')`:`linear-gradient(150deg,var(${tone(id)}),color-mix(in srgb,var(${tone(id)}) 55%,#000))`}"><span class="pill day">${esc(pillTxt(i))}</span><button class="pill lock" data-lock="${i}" aria-pressed="${L}" aria-label="${L?"Déverrouiller":"Verrouiller"} ${lab}" title="${L?"Verrouillé":"Verrouiller"}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="${L?"M8 11V7a4 4 0 0 1 8 0v4":"M8 11V7a4 4 0 0 1 7.5-2"}"/></svg></button>${r.photo?"":esc(initials(r.name))}</div>
     <div class="cbody"><div class="cname">${esc(r.name)}</div><div class="meta">${esc(r.time||"")} · ${esc(saisonTxt(r))}${inSeason(r)?"":'<span class="flag">hors saison</span>'}</div><div class="pers${plan.pers[i]!==3?" more":""}"><button class="ghost" data-pers="${i}" data-d="-1" aria-label="Une personne de moins, ${lab}">−</button><b>${plan.pers[i]} pers.</b><button class="ghost" data-pers="${i}" data-d="1" aria-label="Une personne de plus, ${lab}">+</button></div><div class="row"><button data-swap="${i}">Changer</button>${extra}</div></div></article>`}
 function drawDays(){
   if(!Object.keys(recipes).length){$("#days").innerHTML=`<div class="empty-state">Aucune recette pour l'instant. Ajoutez-en dans l'onglet Recettes.</div>`;return}

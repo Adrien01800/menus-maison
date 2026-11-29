@@ -1,5 +1,5 @@
 name: Menus de la maison
-version: "0.4.0"
+version: "0.4.1"
 slug: menus
 description: Menus de la semaine en cartes, liste de courses par rayon, tri avant le drive.
 url: https://github.com/Adrien01800/menus-maison
