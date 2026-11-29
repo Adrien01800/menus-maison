@@ -101,7 +101,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 
   <section id="v-semaine" role="tabpanel" aria-labelledby="tab-semaine" style="display:flex;flex-direction:column;gap:14px">
     <div class="bar">
-      <p class="note" style="margin:0">Touchez « Changer » pour remplacer un plat. Les plats verrouillés restent quand on relance une proposition.</p>
+      <p class="note" style="margin:0">Touchez « Changer » pour remplacer un plat, « + Midi » pour ajouter un repas le midi. Les plats verrouillés restent quand on relance une proposition.</p>
       <div class="btns">
         <button id="propose" class="primary">Proposer la semaine</button>
         <button id="validate">Valider et voir les courses</button>
@@ -176,35 +176,48 @@ document.querySelector(".tabs").addEventListener("click",e=>{const b=e.target.cl
 function show(t){for(const n of ["semaine","courses","drive","recettes"]){$("#tab-"+n).setAttribute("aria-selected",n===t);$("#v-"+n).hidden=n!==t}if(t==="courses")drawList();if(t==="drive")loadDrive()}
 
 /* ---------- semaine ---------- */
+/* créneaux : 0-6 = soir du jour, 7-13 = midi du jour */
+const N=14, isMidi=i=>i>=7, dayOf=i=>i%7;
+const active=i=>!isMidi(i)||plan.midiOn[dayOf(i)];
+const slotName=i=>DAYS[dayOf(i)]+(isMidi(i)?" midi":plan.midiOn[dayOf(i)]?" soir":"");
+function normPlan(p){const days=[...(p?.days||[])],locked=[...(p?.locked||[])];while(days.length<N)days.push(null);while(locked.length<N)locked.push(false);
+  const midiOn=Array.isArray(p?.midiOn)&&p.midiOn.length===7?[...p.midiOn]:[false,false,false,false,false,true,true];return{days:days.slice(0,N),locked:locked.slice(0,N).map(Boolean),midiOn}}
+plan=normPlan(null);
+function slotCard(i){const id=plan.days[i],r=recipes[id],L=plan.locked[i],lab=esc(slotName(i));
+  const extra=isMidi(i)?`<button class="ghost" data-midioff="${dayOf(i)}" aria-label="Retirer le midi du ${esc(DAYS[dayOf(i)])}">Retirer</button>`:(plan.midiOn[i]?`<button class="ghost" data-clear="${i}" aria-label="Vider ${lab}">Vider</button>`:`<button class="ghost" data-midion="${i}" aria-label="Ajouter un midi le ${esc(DAYS[i])}">+ Midi</button>`);
+  if(!r)return `<article class="card"><div class="photo empty"><span class="pill day">${lab}</span>Pas de plat</div><div class="cbody"><div class="cname">${isMidi(i)?"Midi libre":"Soir libre"}</div><div class="meta">Restes, resto, improvisation</div><div class="row"><button data-swap="${i}">Choisir</button>${extra}</div></div></article>`;
+  return `<article class="card${L?" locked":""}"><div class="photo" style="background:${r.photo?`linear-gradient(180deg,rgba(0,0,0,.05),rgba(0,0,0,.45)),center/cover url('${esc(r.photo)}')`:`linear-gradient(150deg,var(${tone(id)}),color-mix(in srgb,var(${tone(id)}) 55%,#000))`}"><span class="pill day">${lab}</span><button class="pill lock" data-lock="${i}" aria-pressed="${L}" aria-label="${L?"Déverrouiller":"Verrouiller"} ${lab}">${L?"Verrouillé":"Verrouiller"}</button>${r.photo?"":esc(initials(r.name))}</div>
+    <div class="cbody"><div class="cname">${esc(r.name)}</div><div class="meta">${esc(r.time||"")} · ${esc(saisonTxt(r))}${inSeason(r)?"":'<span class="flag">hors saison</span>'}</div><div class="row"><button data-swap="${i}">Changer</button>${extra}</div></div></article>`}
 function drawDays(){
-  const ids=Object.keys(recipes);
-  if(!ids.length){$("#days").innerHTML=`<div class="empty-state">Aucune recette pour l'instant. Ajoutez-en dans l'onglet Recettes.</div>`;return}
-  $("#days").innerHTML=plan.days.map((id,i)=>{const r=recipes[id];const L=plan.locked[i];
-    if(!r)return `<article class="card"><div class="photo empty"><span class="pill day">${DAYS[i]}</span>Pas de plat</div><div class="cbody"><div class="cname">Jour libre</div><div class="meta">Restes, resto, improvisation</div><div class="row"><button data-swap="${i}">Choisir</button></div></div></article>`;
-    return `<article class="card${L?" locked":""}"><div class="photo" style="background:${r.photo?`linear-gradient(180deg,rgba(0,0,0,.05),rgba(0,0,0,.45)),center/cover url('${esc(r.photo)}')`:`linear-gradient(150deg,var(${tone(id)}),color-mix(in srgb,var(${tone(id)}) 55%,#000))`}"><span class="pill day">${DAYS[i]}</span><button class="pill lock" data-lock="${i}" aria-pressed="${L}" aria-label="${L?"Déverrouiller":"Verrouiller"} ${DAYS[i]}">${L?"Verrouillé":"Verrouiller"}</button>${r.photo?"":esc(initials(r.name))}</div>
-    <div class="cbody"><div class="cname">${esc(r.name)}</div><div class="meta">${esc(r.time||"")} · ${esc(saisonTxt(r))}${inSeason(r)?"":'<span class="flag">hors saison</span>'}${r.verifie===false?'<span class="flag">à vérifier</span>':""}</div><div class="row"><button data-swap="${i}">Changer</button><button class="ghost" data-clear="${i}" aria-label="Vider ${DAYS[i]}">Vider</button></div></div></article>`}).join("");
+  if(!Object.keys(recipes).length){$("#days").innerHTML=`<div class="empty-state">Aucune recette pour l'instant. Ajoutez-en dans l'onglet Recettes.</div>`;return}
+  let h="";for(let d=0;d<7;d++){if(plan.midiOn[d])h+=slotCard(d+7);h+=slotCard(d)}$("#days").innerHTML=h;
 }
 async function savePlan(){try{await api("PUT","plan",plan)}catch(e){toast("Enregistrement impossible : "+e.message)}}
 $("#days").addEventListener("click",e=>{
   const l=e.target.closest("[data-lock]");if(l){const i=+l.dataset.lock;plan.locked[i]=!plan.locked[i];drawDays();savePlan();return}
   const c=e.target.closest("[data-clear]");if(c){const i=+c.dataset.clear;plan.days[i]=null;plan.locked[i]=false;drawDays();savePlan();return}
+  const on=e.target.closest("[data-midion]");if(on){plan.midiOn[+on.dataset.midion]=true;drawDays();savePlan();return}
+  const off=e.target.closest("[data-midioff]");if(off){const d=+off.dataset.midioff;plan.midiOn[d]=false;plan.days[d+7]=null;plan.locked[d+7]=false;drawDays();savePlan();return}
   const s=e.target.closest("[data-swap]");if(s)openPicker(+s.dataset.swap);
 });
 function openPicker(i){current=i;const opts=Object.entries(recipes).filter(([k])=>k!==plan.days[i]).sort((a,b)=>a[1].name.localeCompare(b[1].name));
   const btn=([k,r])=>`<button class="rcard" data-pick="${esc(k)}"><span class="dot" style="background:var(${tone(k)})">${esc(initials(r.name))}</span><span>${esc(r.name)}<br><span class="meta">${esc(r.time||"")} · ${esc(saisonTxt(r))}</span></span></button>`;
   const a=opts.filter(o=>inSeason(o[1])),b=opts.filter(o=>!inSeason(o[1]));
-  sheet(`<h2 id="sheet-t">${DAYS[i]} : choisir un plat</h2><div class="eyebrow">De saison (${esc(saison.toLowerCase())})</div><div style="display:flex;flex-direction:column;gap:8px">${a.map(btn).join("")||'<span class="note">Aucune.</span>'}</div>${b.length?`<div class="eyebrow">Hors saison</div><div style="display:flex;flex-direction:column;gap:8px;opacity:.75">${b.map(btn).join("")}</div>`:""}<button data-close>Annuler</button>`);}
+  sheet(`<h2 id="sheet-t">${esc(slotName(i))} : choisir un plat</h2><div class="eyebrow">De saison (${esc(saison.toLowerCase())})</div><div style="display:flex;flex-direction:column;gap:8px">${a.map(btn).join("")||'<span class="note">Aucune.</span>'}</div>${b.length?`<div class="eyebrow">Hors saison</div><div style="display:flex;flex-direction:column;gap:8px;opacity:.75">${b.map(btn).join("")}</div>`:""}<button data-close>Annuler</button>`);}
 function propose(){const ids=Object.keys(recipes);if(!ids.length)return;
-  const keep=new Set(plan.days.filter((d,i)=>plan.locked[i]&&d));
+  const keep=new Set(plan.days.filter((d,i)=>active(i)&&plan.locked[i]&&d));
   let pool=ids.filter(k=>!keep.has(k)&&inSeason(recipes[k])).sort(()=>Math.random()-.5);if(!pool.length){toast("Aucune recette de saison pour l'instant");return}let p=0;
-  plan.days=plan.days.map((d,i)=>plan.locked[i]&&d?d:(pool.length?pool[p++%pool.length]:d));drawDays();savePlan();toast("Semaine proposée ("+saison.toLowerCase()+")")}
+  const order=[];for(let d=0;d<7;d++){if(plan.midiOn[d])order.push(d+7);order.push(d)}
+  for(const i of order)if(!(plan.locked[i]&&plan.days[i]))plan.days[i]=pool[p++%pool.length];
+  for(let d=0;d<7;d++)if(!plan.midiOn[d]){plan.days[d+7]=null;plan.locked[d+7]=false}
+  drawDays();savePlan();toast("Semaine proposée ("+saison.toLowerCase()+")")}
 $("#propose").onclick=propose;
 $("#validate").onclick=()=>{show("courses");toast("Liste prête")};
 
 /* ---------- courses ---------- */
 function norm(q,u){q=Number(q)||0;if(u==="kg")return[q*1000,"g"];if(u==="L")return[q*100,"cl"];return[q,u||""]}
 function fmt(q,u){if(!q)return "";const n=v=>Number(v.toFixed(2)).toLocaleString("fr-FR");if(u==="g"&&q>=1000)return n(q/1000)+" kg";if(u==="cl"&&q>=100)return n(q/100)+" L";return n(q)+(u?" "+u:"")}
-function aggregate(){const agg={};plan.days.forEach(id=>{const r=recipes[id];if(!r)return;(r.ingredients||[]).forEach(x=>{const[q,u]=norm(x.qty,x.unit);const key=String(x.name).trim().toLowerCase()+"|"+u;
+function aggregate(){const agg={};plan.days.forEach((id,i)=>{if(!active(i))return;const r=recipes[id];if(!r)return;(r.ingredients||[]).forEach(x=>{const[q,u]=norm(x.qty,x.unit);const key=String(x.name).trim().toLowerCase()+"|"+u;
   const a=agg[key]||(agg[key]={name:x.name,rayon:RAYONS.includes(x.rayon)?x.rayon:"Épicerie",q:0,u,from:[]});a.q+=q;if(!a.from.includes(r.name))a.from.push(r.name)})});return Object.values(agg)}
 const weekKey="courses-"+mondayLabel();
 function drawList(){const items=aggregate();const done=store.get(weekKey,{});const picked=store.get(weekKey+"-hab",[]);
@@ -322,7 +335,7 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!scrim.hidden)close
 $("#saison").innerHTML=SAISONS.map(s=>`<option${s===saison?" selected":""}>${s}</option>`).join("");
 $("#saison").onchange=e=>{saison=e.target.value;drawDays();toast("Les propositions suivent : "+saison.toLowerCase())};
 async function refresh(){try{const d=await api("GET","state");
-  recipes=d.recettes||{};if(Array.isArray(d.plan?.days)&&d.plan.days.length===7)plan={days:[...d.plan.days],locked:[...(d.plan.locked||[false,false,false,false,false,false,false])]};
+  recipes=d.recettes||{};plan=normPlan(d.plan);
   lieux={...(d.lieux||{})};staples=[...(d.habituels||[])];
   drawRecipes();if(scrim.hidden)drawDays();if(!$("#v-courses").hidden)drawList()}catch(e){$("#days").innerHTML=`<div class="empty-state">Chargement impossible : ${esc(e.message)}</div>`}}
 $("#send").hidden=false;

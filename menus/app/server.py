@@ -305,9 +305,12 @@ class Handler(BaseHTTPRequestHandler):
                     rec["photo"] = body.get("photo") if str(body.get("photo") or "").startswith("https://") else ""
                     data["recettes"][rid] = rec
                 elif api == "plan":
-                    days = (body.get("days") or [None] * 7)[:7]
-                    data["plan"] = {"days": [d if d in data["recettes"] else None for d in days] + [None] * (7 - len(days)),
-                                    "locked": [bool(x) for x in (body.get("locked") or [False] * 7)][:7]}
+                    days = (body.get("days") or [])[:14]
+                    locked = [bool(x) for x in (body.get("locked") or [])][:14]
+                    midi = [bool(x) for x in (body.get("midiOn") or [False] * 5 + [True] * 2)][:7]
+                    data["plan"] = {"days": [d if d in data["recettes"] else None for d in days] + [None] * (14 - len(days)),
+                                    "locked": locked + [False] * (14 - len(locked)),
+                                    "midiOn": midi + [False] * (7 - len(midi))}
                 elif api == "lieux":
                     data["lieux"] = {str(k)[:80]: str(v)[:40] for k, v in (body.get("map") or {}).items()}
                 elif api == "habituels":
