@@ -4,6 +4,7 @@ Sert l'interface (index.html) derrière l'ingress de Home Assistant, garde les
 données dans /data/store.json, lit les recettes avec Gemini et parle à la liste
 de courses de Home Assistant via l'API du Supervisor.
 """
+import datetime
 import html
 import json
 import os
@@ -41,8 +42,29 @@ def options():
 
 
 def empty_store():
-    return {"recettes": {}, "plan": {"days": [None] * 7, "locked": [False] * 7},
-            "habituels": [], "lieux": {}}
+    return {"recettes": {}, "plans": {}, "habituels": [], "lieux": {}}
+
+
+WEEK_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def legacy_week():
+    """Semaine à laquelle rattacher l'ancien menu unique (avant 0.3.0) :
+    le lundi de la semaine en cours, ou le suivant si on est le week-end."""
+    d = datetime.date.today()
+    wd = d.weekday()
+    return (d - datetime.timedelta(days=wd) + datetime.timedelta(days=7 if wd >= 5 else 0)).isoformat()
+
+
+def migrate_plans(data, old_plan):
+    if isinstance(old_plan, dict) and any(old_plan.get("days") or []) and not data["plans"]:
+        data["plans"][legacy_week()] = old_plan
+
+
+def prune_plans(plans):
+    """Garde les menus des 12 dernières semaines et tous ceux à venir."""
+    limit = (datetime.date.today() - datetime.timedelta(weeks=12)).isoformat()
+    return {k: v for k, v in plans.items() if WEEK_RE.match(k) and k >= limit}
 
 
 def load():
@@ -53,6 +75,9 @@ def load():
         data = {}
     base = empty_store()
     base.update({k: v for k, v in data.items() if k in base})
+    if not isinstance(base["plans"], dict):
+        base["plans"] = {}
+    migrate_plans(base, data.get("plan"))
     return base
 
 
@@ -305,12 +330,16 @@ class Handler(BaseHTTPRequestHandler):
                     rec["photo"] = body.get("photo") if str(body.get("photo") or "").startswith("https://") else ""
                     data["recettes"][rid] = rec
                 elif api == "plan":
+                    week = str(body.get("week") or "")
+                    if not WEEK_RE.match(week):
+                        return self._send(400, {"error": "semaine invalide"})
                     days = (body.get("days") or [])[:14]
                     locked = [bool(x) for x in (body.get("locked") or [])][:14]
                     midi = [bool(x) for x in (body.get("midiOn") or [False] * 5 + [True] * 2)][:7]
-                    data["plan"] = {"days": [d if d in data["recettes"] else None for d in days] + [None] * (14 - len(days)),
-                                    "locked": locked + [False] * (14 - len(locked)),
-                                    "midiOn": midi + [False] * (7 - len(midi))}
+                    data["plans"][week] = {"days": [d if d in data["recettes"] else None for d in days] + [None] * (14 - len(days)),
+                                           "locked": locked + [False] * (14 - len(locked)),
+                                           "midiOn": midi + [False] * (7 - len(midi))}
+                    data["plans"] = prune_plans(data["plans"])
                 elif api == "lieux":
                     data["lieux"] = {str(k)[:80]: str(v)[:40] for k, v in (body.get("map") or {}).items()}
                 elif api == "habituels":
@@ -325,8 +354,9 @@ class Handler(BaseHTTPRequestHandler):
                         new["recettes"][re.sub(r"[^a-z0-9-]", "", rid)[:60]] = rec
                     new["habituels"] = body.get("habituels") or []
                     new["lieux"] = body.get("lieux") or {}
-                    if isinstance(body.get("plan"), dict):
-                        new["plan"] = body["plan"]
+                    if isinstance(body.get("plans"), dict):
+                        new["plans"] = prune_plans({str(k): v for k, v in body["plans"].items() if isinstance(v, dict)})
+                    migrate_plans(new, body.get("plan"))
                     data = new
                 else:
                     return self._send(404, {"error": "inconnu"})
@@ -345,7 +375,8 @@ class Handler(BaseHTTPRequestHandler):
             with _lock:
                 data = load()
                 data["recettes"].pop(rid, None)
-                data["plan"]["days"] = [None if d == rid else d for d in data["plan"]["days"]]
+                for pl in data["plans"].values():
+                    pl["days"] = [None if d == rid else d for d in pl.get("days") or []]
                 save(data)
             return self._send(200, {"ok": True})
         self._send(404, {"error": "inconnu"})

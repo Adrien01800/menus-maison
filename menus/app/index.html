@@ -28,6 +28,8 @@ h1,h2{font-family:var(--display);text-wrap:balance;margin:0;font-weight:700}
 h1{font-size:clamp(24px,5vw,32px)} h2{font-size:20px}
 .eyebrow{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600}
 .note{font-size:13px;color:var(--muted)}
+.weeknav{display:flex;align-items:center;gap:8px}.weeknav button{min-width:44px;min-height:44px;font-size:22px;padding:0 10px}
+.card.today{outline:2px solid var(--accent,#f5a623);outline-offset:2px}
 .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;justify-content:space-between}
 .btns{display:flex;flex-wrap:wrap;gap:8px}
 button,input,select,textarea{font:inherit;color:var(--ink)}
@@ -86,8 +88,8 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 <div class="wrap">
   <header class="bar">
     <div>
-      <div class="eyebrow">3 personnes · dîners</div>
-      <h1 id="title">Semaine du lundi</h1>
+      <div class="eyebrow" id="weektag">3 personnes</div>
+      <div class="weeknav"><button class="ghost" id="wprev" aria-label="Semaine précédente">‹</button><h1 id="title">Semaine du lundi</h1><button class="ghost" id="wnext" aria-label="Semaine suivante">›</button></div>
     </div>
     <div class="field" style="min-width:150px"><label for="saison">Saison des propositions</label><select id="saison"></select></div>
   </header>
@@ -158,7 +160,7 @@ function saisonDuMois(m){return [0,0,1,1,1,2,2,2,3,3,3,0][m]}
 let saison=SAISONS[saisonDuMois(new Date().getMonth())];
 const DAYS=["Lundi","Mardi","Mercredi","Jeudi","Vendredi","Samedi","Dimanche"];
 const api=async(m,p,b)=>{const r=await fetch("api/"+p,{method:m,headers:b?{"Content-Type":"application/json"}:{},body:b?JSON.stringify(b):undefined});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||("Erreur "+r.status));return j};
-let db=true, recipes={}, plan={days:[null,null,null,null,null,null,null],locked:[false,false,false,false,false,false,false]}, staples=[], current=null;
+let db=true, recipes={}, plans={}, plan=null, staples=[], current=null;
 const $=s=>document.querySelector(s);
 const inSeason=r=>!Array.isArray(r.saisons)||!r.saisons.length||r.saisons.includes(saison);
 const saisonTxt=r=>!Array.isArray(r.saisons)||!r.saisons.length||r.saisons.length===4?"Toute l'année":r.saisons.join(", ");
@@ -168,8 +170,18 @@ function initials(n){return String(n).split(/[ ,'’-]+/).filter(w=>w.length>2).
 function toast(t){const e=$("#toast");e.textContent=t;e.hidden=false;clearTimeout(toast.h);toast.h=setTimeout(()=>e.hidden=true,2600)}
 const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 
-function mondayLabel(){const d=new Date();const day=(d.getDay()+6)%7;d.setDate(d.getDate()-day+(day>=5?7:0));return d.toLocaleDateString("fr-FR",{day:"numeric",month:"long"})}
-$("#title").textContent="Semaine du lundi "+mondayLabel();
+/* semaines : clé = date ISO du lundi */
+const iso=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+function mondayOf(d){d=new Date(d.getFullYear(),d.getMonth(),d.getDate());d.setDate(d.getDate()-(d.getDay()+6)%7);return d}
+const thisWeek=iso(mondayOf(new Date()));
+let week=thisWeek;
+const weekDate=w=>{const[y,m,d]=w.split("-").map(Number);return new Date(y,m-1,d)};
+function mondayLabel(){return weekDate(week).toLocaleDateString("fr-FR",{day:"numeric",month:"long"})}
+function shiftWeek(n){const d=weekDate(week);d.setDate(d.getDate()+7*n);week=iso(d);weekKey="courses-"+mondayLabel();plan=normPlan(plans[week]);drawHeader();drawDays();if(!$("#v-courses").hidden)drawList()}
+function drawHeader(){$("#title").textContent="Semaine du lundi "+mondayLabel();
+  const diff=Math.round((weekDate(week)-weekDate(thisWeek))/6048e5);
+  $("#weektag").textContent="3 personnes · "+(diff===0?"cette semaine":diff===1?"semaine prochaine":diff===-1?"semaine dernière":diff>0?"dans "+diff+" semaines":"il y a "+(-diff)+" semaines")}
+$("#wprev").onclick=()=>shiftWeek(-1);$("#wnext").onclick=()=>shiftWeek(1);
 
 /* ---------- onglets ---------- */
 document.querySelector(".tabs").addEventListener("click",e=>{const b=e.target.closest("[data-tab]");if(b)show(b.dataset.tab)});
@@ -183,16 +195,17 @@ const slotName=i=>DAYS[dayOf(i)]+(isMidi(i)?" midi":plan.midiOn[dayOf(i)]?" soir
 function normPlan(p){const days=[...(p?.days||[])],locked=[...(p?.locked||[])];while(days.length<N)days.push(null);while(locked.length<N)locked.push(false);
   const midiOn=Array.isArray(p?.midiOn)&&p.midiOn.length===7?[...p.midiOn]:[false,false,false,false,false,true,true];return{days:days.slice(0,N),locked:locked.slice(0,N).map(Boolean),midiOn}}
 plan=normPlan(null);
-function slotCard(i){const id=plan.days[i],r=recipes[id],L=plan.locked[i],lab=esc(slotName(i));
+const isToday=i=>week===thisWeek&&dayOf(i)===(new Date().getDay()+6)%7;
+function slotCard(i){const id=plan.days[i],r=recipes[id],L=plan.locked[i],lab=esc((isToday(i)?"Aujourd'hui · ":"")+slotName(i)),tc=isToday(i)?" today":"";
   const extra=isMidi(i)?`<button class="ghost" data-midioff="${dayOf(i)}" aria-label="Retirer le midi du ${esc(DAYS[dayOf(i)])}">Retirer</button>`:(plan.midiOn[i]?`<button class="ghost" data-clear="${i}" aria-label="Vider ${lab}">Vider</button>`:`<button class="ghost" data-midion="${i}" aria-label="Ajouter un midi le ${esc(DAYS[i])}">+ Midi</button>`);
-  if(!r)return `<article class="card"><div class="photo empty"><span class="pill day">${lab}</span>Pas de plat</div><div class="cbody"><div class="cname">${isMidi(i)?"Midi libre":"Soir libre"}</div><div class="meta">Restes, resto, improvisation</div><div class="row"><button data-swap="${i}">Choisir</button>${extra}</div></div></article>`;
-  return `<article class="card${L?" locked":""}"><div class="photo" style="background:${r.photo?`linear-gradient(180deg,rgba(0,0,0,.05),rgba(0,0,0,.45)),center/cover url('${esc(r.photo)}')`:`linear-gradient(150deg,var(${tone(id)}),color-mix(in srgb,var(${tone(id)}) 55%,#000))`}"><span class="pill day">${lab}</span><button class="pill lock" data-lock="${i}" aria-pressed="${L}" aria-label="${L?"Déverrouiller":"Verrouiller"} ${lab}">${L?"Verrouillé":"Verrouiller"}</button>${r.photo?"":esc(initials(r.name))}</div>
+  if(!r)return `<article class="card${tc}"><div class="photo empty"><span class="pill day">${lab}</span>Pas de plat</div><div class="cbody"><div class="cname">${isMidi(i)?"Midi libre":"Soir libre"}</div><div class="meta">Restes, resto, improvisation</div><div class="row"><button data-swap="${i}">Choisir</button>${extra}</div></div></article>`;
+  return `<article class="card${L?" locked":""}${tc}"><div class="photo" style="background:${r.photo?`linear-gradient(180deg,rgba(0,0,0,.05),rgba(0,0,0,.45)),center/cover url('${esc(r.photo)}')`:`linear-gradient(150deg,var(${tone(id)}),color-mix(in srgb,var(${tone(id)}) 55%,#000))`}"><span class="pill day">${lab}</span><button class="pill lock" data-lock="${i}" aria-pressed="${L}" aria-label="${L?"Déverrouiller":"Verrouiller"} ${lab}">${L?"Verrouillé":"Verrouiller"}</button>${r.photo?"":esc(initials(r.name))}</div>
     <div class="cbody"><div class="cname">${esc(r.name)}</div><div class="meta">${esc(r.time||"")} · ${esc(saisonTxt(r))}${inSeason(r)?"":'<span class="flag">hors saison</span>'}</div><div class="row"><button data-swap="${i}">Changer</button>${extra}</div></div></article>`}
 function drawDays(){
   if(!Object.keys(recipes).length){$("#days").innerHTML=`<div class="empty-state">Aucune recette pour l'instant. Ajoutez-en dans l'onglet Recettes.</div>`;return}
   let h="";for(let d=0;d<7;d++){if(plan.midiOn[d])h+=slotCard(d+7);h+=slotCard(d)}$("#days").innerHTML=h;
 }
-async function savePlan(){try{await api("PUT","plan",plan)}catch(e){toast("Enregistrement impossible : "+e.message)}}
+async function savePlan(){plans[week]=plan;try{await api("PUT","plan",{...plan,week})}catch(e){toast("Enregistrement impossible : "+e.message)}}
 $("#days").addEventListener("click",e=>{
   const l=e.target.closest("[data-lock]");if(l){const i=+l.dataset.lock;plan.locked[i]=!plan.locked[i];drawDays();savePlan();return}
   const c=e.target.closest("[data-clear]");if(c){const i=+c.dataset.clear;plan.days[i]=null;plan.locked[i]=false;drawDays();savePlan();return}
@@ -219,7 +232,7 @@ function norm(q,u){q=Number(q)||0;if(u==="kg")return[q*1000,"g"];if(u==="L")retu
 function fmt(q,u){if(!q)return "";const n=v=>Number(v.toFixed(2)).toLocaleString("fr-FR");if(u==="g"&&q>=1000)return n(q/1000)+" kg";if(u==="cl"&&q>=100)return n(q/100)+" L";return n(q)+(u?" "+u:"")}
 function aggregate(){const agg={};plan.days.forEach((id,i)=>{if(!active(i))return;const r=recipes[id];if(!r)return;(r.ingredients||[]).forEach(x=>{const[q,u]=norm(x.qty,x.unit);const key=String(x.name).trim().toLowerCase()+"|"+u;
   const a=agg[key]||(agg[key]={name:x.name,rayon:RAYONS.includes(x.rayon)?x.rayon:"Épicerie",q:0,u,from:[]});a.q+=q;if(!a.from.includes(r.name))a.from.push(r.name)})});return Object.values(agg)}
-const weekKey="courses-"+mondayLabel();
+let weekKey="courses-"+mondayLabel();
 function drawList(){const items=aggregate();const done=store.get(weekKey,{});const picked=store.get(weekKey+"-hab",[]);
   staples.filter(s=>picked.includes(s.name)).forEach(s=>items.push({name:s.name,rayon:s.rayon||"Épicerie",q:0,u:"",from:["Habituel"]}));
   if(!items.length){$("#list").innerHTML=`<div class="empty-state">Choisissez des plats dans l'onglet Semaine : la liste se remplit toute seule.</div>`}
@@ -335,10 +348,10 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!scrim.hidden)close
 $("#saison").innerHTML=SAISONS.map(s=>`<option${s===saison?" selected":""}>${s}</option>`).join("");
 $("#saison").onchange=e=>{saison=e.target.value;drawDays();toast("Les propositions suivent : "+saison.toLowerCase())};
 async function refresh(){try{const d=await api("GET","state");
-  recipes=d.recettes||{};plan=normPlan(d.plan);
+  recipes=d.recettes||{};plans=d.plans||{};plan=normPlan(plans[week]);
   lieux={...(d.lieux||{})};staples=[...(d.habituels||[])];
   drawRecipes();if(scrim.hidden)drawDays();if(!$("#v-courses").hidden)drawList()}catch(e){$("#days").innerHTML=`<div class="empty-state">Chargement impossible : ${esc(e.message)}</div>`}}
-$("#send").hidden=false;
+$("#send").hidden=false;drawHeader();
 drawRecipes();drawList();refresh();
 setInterval(()=>{if(!document.hidden&&scrim.hidden)refresh()},30000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)refresh()});

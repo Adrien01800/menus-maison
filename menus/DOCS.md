@@ -8,3 +8,7 @@ Ouvrez « Menus » dans la barre latérale de Home Assistant.
 - **liste_courses** : liste de courses Home Assistant où partent les articles.
 
 Les données (recettes, menu, choix de magasins) restent sur le Raspberry, dans le dossier du module, et sont comprises dans les sauvegardes Home Assistant.
+
+## Semaines
+
+Les flèches ‹ › à côté du titre font passer d'une semaine à l'autre. Chaque semaine garde son propre menu : on peut préparer la semaine suivante sans toucher à celle en cours. Le jour en cours est encadré et marqué « Aujourd'hui ». Les menus de plus de 12 semaines sont effacés automatiquement.
