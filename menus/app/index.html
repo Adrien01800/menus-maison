@@ -88,6 +88,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 <div class="wrap">
   <header class="bar">
     <div>
+      <button class="ghost" id="home" style="min-height:40px;padding:0 12px;margin-bottom:6px">‹ Retour au dashboard</button>
       <div class="eyebrow" id="weektag">3 personnes</div>
       <div class="weeknav"><button class="ghost" id="wprev" aria-label="Semaine précédente">‹</button><h1 id="title">Semaine du lundi</h1><button class="ghost" id="wnext" aria-label="Semaine suivante">›</button></div>
     </div>
@@ -181,6 +182,7 @@ function shiftWeek(n){const d=weekDate(week);d.setDate(d.getDate()+7*n);week=iso
 function drawHeader(){$("#title").textContent="Semaine du lundi "+mondayLabel();
   const diff=Math.round((weekDate(week)-weekDate(thisWeek))/6048e5);
   $("#weektag").textContent="3 personnes · "+(diff===0?"cette semaine":diff===1?"semaine prochaine":diff===-1?"semaine dernière":diff>0?"dans "+diff+" semaines":"il y a "+(-diff)+" semaines")}
+$("#home").onclick=()=>{try{const t=window.top;if(t!==window&&t.history.length>1){t.history.back();return}t.location.href="/dashboard-mobile"}catch{location.href="/dashboard-mobile"}};
 $("#wprev").onclick=()=>shiftWeek(-1);$("#wnext").onclick=()=>shiftWeek(1);
 
 /* ---------- onglets ---------- */
