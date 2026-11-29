@@ -55,6 +55,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .cbody{padding:10px 12px 12px;display:flex;flex-direction:column;gap:6px;flex:1}
 .cname{font-weight:600;line-height:1.3}
 .meta{font-size:12px;color:var(--muted)}
+.pers{display:flex;align-items:center;gap:6px;font-size:13px;margin-top:6px}.pers button{min-width:36px;min-height:36px;padding:0;font-size:18px;line-height:1}.pers b{min-width:58px;text-align:center}.pers.more b{color:var(--warn)}
 .cbody .row{margin-top:auto;display:flex;gap:6px}
 .cbody .row button{font-size:13px;padding:6px 10px;flex:1}
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
@@ -195,14 +196,15 @@ const N=14, isMidi=i=>i>=7, dayOf=i=>i%7;
 const active=i=>!isMidi(i)||plan.midiOn[dayOf(i)];
 const slotName=i=>DAYS[dayOf(i)]+(isMidi(i)?" midi":plan.midiOn[dayOf(i)]?" soir":"");
 function normPlan(p){const days=[...(p?.days||[])],locked=[...(p?.locked||[])];while(days.length<N)days.push(null);while(locked.length<N)locked.push(false);
-  const midiOn=Array.isArray(p?.midiOn)&&p.midiOn.length===7?[...p.midiOn]:[false,false,false,false,false,true,true];return{days:days.slice(0,N),locked:locked.slice(0,N).map(Boolean),midiOn}}
+  const midiOn=Array.isArray(p?.midiOn)&&p.midiOn.length===7?[...p.midiOn]:[false,false,false,false,false,true,true];const pers=[...(p?.pers||[])].map(x=>Math.min(20,Math.max(1,parseInt(x)||3)));while(pers.length<N)pers.push(3);
+  return{days:days.slice(0,N),locked:locked.slice(0,N).map(Boolean),midiOn,pers:pers.slice(0,N)}}
 plan=normPlan(null);
 const isToday=i=>week===thisWeek&&dayOf(i)===(new Date().getDay()+6)%7;
 function slotCard(i){const id=plan.days[i],r=recipes[id],L=plan.locked[i],lab=esc((isToday(i)?"Aujourd'hui · ":"")+slotName(i)),tc=isToday(i)?" today":"";
   const extra=isMidi(i)?`<button class="ghost" data-midioff="${dayOf(i)}" aria-label="Retirer le midi du ${esc(DAYS[dayOf(i)])}">Retirer</button>`:(plan.midiOn[i]?`<button class="ghost" data-clear="${i}" aria-label="Vider ${lab}">Vider</button>`:`<button class="ghost" data-midion="${i}" aria-label="Ajouter un midi le ${esc(DAYS[i])}">+ Midi</button>`);
   if(!r)return `<article class="card${tc}"><div class="photo empty"><span class="pill day">${lab}</span>Pas de plat</div><div class="cbody"><div class="cname">${isMidi(i)?"Midi libre":"Soir libre"}</div><div class="meta">Restes, resto, improvisation</div><div class="row"><button data-swap="${i}">Choisir</button>${extra}</div></div></article>`;
   return `<article class="card${L?" locked":""}${tc}"><div class="photo" style="background:${r.photo?`linear-gradient(180deg,rgba(0,0,0,.05),rgba(0,0,0,.45)),center/cover url('${esc(r.photo)}')`:`linear-gradient(150deg,var(${tone(id)}),color-mix(in srgb,var(${tone(id)}) 55%,#000))`}"><span class="pill day">${lab}</span><button class="pill lock" data-lock="${i}" aria-pressed="${L}" aria-label="${L?"Déverrouiller":"Verrouiller"} ${lab}">${L?"Verrouillé":"Verrouiller"}</button>${r.photo?"":esc(initials(r.name))}</div>
-    <div class="cbody"><div class="cname">${esc(r.name)}</div><div class="meta">${esc(r.time||"")} · ${esc(saisonTxt(r))}${inSeason(r)?"":'<span class="flag">hors saison</span>'}</div><div class="row"><button data-swap="${i}">Changer</button>${extra}</div></div></article>`}
+    <div class="cbody"><div class="cname">${esc(r.name)}</div><div class="meta">${esc(r.time||"")} · ${esc(saisonTxt(r))}${inSeason(r)?"":'<span class="flag">hors saison</span>'}</div><div class="pers${plan.pers[i]!==3?" more":""}"><button class="ghost" data-pers="${i}" data-d="-1" aria-label="Une personne de moins, ${lab}">−</button><b>${plan.pers[i]} pers.</b><button class="ghost" data-pers="${i}" data-d="1" aria-label="Une personne de plus, ${lab}">+</button></div><div class="row"><button data-swap="${i}">Changer</button>${extra}</div></div></article>`}
 function drawDays(){
   if(!Object.keys(recipes).length){$("#days").innerHTML=`<div class="empty-state">Aucune recette pour l'instant. Ajoutez-en dans l'onglet Recettes.</div>`;return}
   let h="";for(let d=0;d<7;d++){if(plan.midiOn[d])h+=slotCard(d+7);h+=slotCard(d)}$("#days").innerHTML=h;
@@ -210,9 +212,10 @@ function drawDays(){
 async function savePlan(){plans[week]=plan;try{await api("PUT","plan",{...plan,week})}catch(e){toast("Enregistrement impossible : "+e.message)}}
 $("#days").addEventListener("click",e=>{
   const l=e.target.closest("[data-lock]");if(l){const i=+l.dataset.lock;plan.locked[i]=!plan.locked[i];drawDays();savePlan();return}
-  const c=e.target.closest("[data-clear]");if(c){const i=+c.dataset.clear;plan.days[i]=null;plan.locked[i]=false;drawDays();savePlan();return}
+  const c=e.target.closest("[data-clear]");if(c){const i=+c.dataset.clear;plan.days[i]=null;plan.locked[i]=false;plan.pers[i]=3;drawDays();savePlan();return}
   const on=e.target.closest("[data-midion]");if(on){plan.midiOn[+on.dataset.midion]=true;drawDays();savePlan();return}
-  const off=e.target.closest("[data-midioff]");if(off){const d=+off.dataset.midioff;plan.midiOn[d]=false;plan.days[d+7]=null;plan.locked[d+7]=false;drawDays();savePlan();return}
+  const off=e.target.closest("[data-midioff]");if(off){const d=+off.dataset.midioff;plan.midiOn[d]=false;plan.days[d+7]=null;plan.locked[d+7]=false;plan.pers[d+7]=3;drawDays();savePlan();return}
+  const pe=e.target.closest("[data-pers]");if(pe){const i=+pe.dataset.pers;plan.pers[i]=Math.min(20,Math.max(1,plan.pers[i]+ +pe.dataset.d));drawDays();savePlan();return}
   const s=e.target.closest("[data-swap]");if(s)openPicker(+s.dataset.swap);
 });
 function openPicker(i){current=i;const opts=Object.entries(recipes).filter(([k])=>k!==plan.days[i]).sort((a,b)=>a[1].name.localeCompare(b[1].name));
@@ -232,7 +235,7 @@ $("#validate").onclick=()=>{show("courses");toast("Liste prête")};
 /* ---------- courses ---------- */
 function norm(q,u){q=Number(q)||0;if(u==="kg")return[q*1000,"g"];if(u==="L")return[q*100,"cl"];return[q,u||""]}
 function fmt(q,u){if(!q)return "";const n=v=>Number(v.toFixed(2)).toLocaleString("fr-FR");if(u==="g"&&q>=1000)return n(q/1000)+" kg";if(u==="cl"&&q>=100)return n(q/100)+" L";return n(q)+(u?" "+u:"")}
-function aggregate(){const agg={};plan.days.forEach((id,i)=>{if(!active(i))return;const r=recipes[id];if(!r)return;(r.ingredients||[]).forEach(x=>{const[q,u]=norm(x.qty,x.unit);const key=String(x.name).trim().toLowerCase()+"|"+u;
+function aggregate(){const agg={};plan.days.forEach((id,i)=>{if(!active(i))return;const r=recipes[id];if(!r)return;const k=(plan.pers[i]||3)/3;(r.ingredients||[]).forEach(x=>{const[q0,u]=norm(x.qty,x.unit);const q=k===1?q0:(u==="g"||u==="cl")?Math.round(q0*k):u.startsWith("c. à")?Math.ceil(q0*k*2)/2:Math.ceil(q0*k-1e-9);const key=String(x.name).trim().toLowerCase()+"|"+u;
   const a=agg[key]||(agg[key]={name:x.name,rayon:RAYONS.includes(x.rayon)?x.rayon:"Épicerie",q:0,u,from:[]});a.q+=q;if(!a.from.includes(r.name))a.from.push(r.name)})});return Object.values(agg)}
 let weekKey="courses-"+mondayLabel();
 function drawList(){const items=aggregate();const done=store.get(weekKey,{});const picked=store.get(weekKey+"-hab",[]);

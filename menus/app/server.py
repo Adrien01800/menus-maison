@@ -335,10 +335,12 @@ class Handler(BaseHTTPRequestHandler):
                         return self._send(400, {"error": "semaine invalide"})
                     days = (body.get("days") or [])[:14]
                     locked = [bool(x) for x in (body.get("locked") or [])][:14]
+                    pers = [min(20, max(1, int(x))) if str(x).isdigit() else 3 for x in (body.get("pers") or [])][:14]
                     midi = [bool(x) for x in (body.get("midiOn") or [False] * 5 + [True] * 2)][:7]
                     data["plans"][week] = {"days": [d if d in data["recettes"] else None for d in days] + [None] * (14 - len(days)),
                                            "locked": locked + [False] * (14 - len(locked)),
-                                           "midiOn": midi + [False] * (7 - len(midi))}
+                                           "midiOn": midi + [False] * (7 - len(midi)),
+                                           "pers": pers + [3] * (14 - len(pers))}
                     data["plans"] = prune_plans(data["plans"])
                 elif api == "lieux":
                     data["lieux"] = {str(k)[:80]: str(v)[:40] for k, v in (body.get("map") or {}).items()}
