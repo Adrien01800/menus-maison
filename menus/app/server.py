@@ -10,6 +10,7 @@ import json
 import os
 import re
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -139,8 +140,12 @@ def fetch_page(url):
     req = urllib.request.Request(url, headers={
         "User-Agent": "Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36",
         "Accept-Language": "fr-FR,fr;q=0.9"})
-    with urllib.request.urlopen(req, timeout=20) as r:
-        return r.read(3_000_000).decode("utf-8", "ignore")
+    try:
+        with urllib.request.urlopen(req, timeout=12) as r:
+            return r.read(3_000_000).decode("utf-8", "ignore")
+    except Exception as e:  # noqa: BLE001
+        log("lecture du site impossible : %r" % e)
+        return None
 
 
 def json_ld_recipe(page):
@@ -189,7 +194,17 @@ Réponds uniquement en JSON : {{"name": "...", "time": "45 min", "saisons": ["Au
 "ingredients": [{{"name": "...", "qty": 300, "unit": "g", "rayon": "..."}}]}}"""
 
 
-def gemini(prompt, image=None):
+def log(msg):
+    print(time.strftime("%H:%M:%S"), msg, flush=True)
+
+
+def parse_json_text(text):
+    text = text.strip()
+    m = re.search(r"\{.*\}", text, re.S)
+    return json.loads(m.group(0) if m else text)
+
+
+def gemini(prompt, image=None, url=None):
     opts = options()
     key = opts.get("gemini_api_key") or ""
     if not key:
@@ -198,22 +213,37 @@ def gemini(prompt, image=None):
     parts = [{"text": prompt}]
     if image:
         parts.append({"inline_data": {"mime_type": image["mime"], "data": image["data"]}})
-    body = {"contents": [{"parts": parts}],
-            "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2}}
+    gen = {"temperature": 0.2}
+    if "2.5-flash" in model:
+        gen["thinkingConfig"] = {"thinkingBudget": 0}  # plus rapide, suffisant ici
+    body = {"contents": [{"parts": parts}], "generationConfig": gen}
+    if url:
+        # le site a refusé notre lecture : Gemini va lire la page lui-même
+        body["tools"] = [{"url_context": {}}]
+    else:
+        gen["responseMimeType"] = "application/json"
     req = urllib.request.Request(
         "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent" % urllib.parse.quote(model),
         data=json.dumps(body).encode(), method="POST",
         headers={"Content-Type": "application/json", "x-goog-api-key": key})
     try:
-        with urllib.request.urlopen(req, timeout=60) as r:
+        with urllib.request.urlopen(req, timeout=50) as r:
             res = json.loads(r.read())
     except urllib.error.HTTPError as e:
         detail = e.read().decode("utf-8", "ignore")[:300]
         if e.code == 404:
             raise ValueError("Modèle Gemini « %s » introuvable : changez gemini_model dans les réglages." % model)
+        log("Gemini %s : %s" % (e.code, detail))
         raise ValueError("Gemini a refusé la demande (%s). %s" % (e.code, detail))
-    text = res["candidates"][0]["content"]["parts"][0]["text"]
-    return json.loads(text)
+    except (TimeoutError, urllib.error.URLError) as e:
+        log("Gemini injoignable : %r" % e)
+        raise ValueError("Gemini n'a pas répondu à temps. Réessayez dans un instant.")
+    try:
+        text = "".join(p.get("text", "") for p in res["candidates"][0]["content"]["parts"])
+        return parse_json_text(text)
+    except (KeyError, IndexError, ValueError):
+        log("réponse Gemini illisible : %s" % json.dumps(res)[:500])
+        raise ValueError("La recette n'a pas pu être lue. Essayez de coller le texte de la recette.")
 
 
 def clean_recipe(r):
@@ -238,12 +268,14 @@ def clean_recipe(r):
 def import_recipe(payload):
     text = (payload.get("text") or "").strip()
     image = payload.get("image")
-    source_url, photo = "", ""
+    source_url, photo, page = "", "", ""
     if re.match(r"^https?://\S+$", text):
         source_url = text
         page = fetch_page(text)
-        ld = json_ld_recipe(page)
-        if ld:
+        ld = json_ld_recipe(page) if page else None
+        if page is None:
+            source = "Lis la recette à cette adresse : " + text
+        elif ld:
             photo = first_image(ld.get("image"))
             source = json.dumps({"nom": ld.get("name"), "pour": ld.get("recipeYield"),
                                  "temps": ld.get("totalTime"), "ingredients": ld.get("recipeIngredient")},
@@ -253,7 +285,8 @@ def import_recipe(payload):
     else:
         source = text or "(voir la photo jointe)"
     draft = clean_recipe(gemini(PROMPT.format(source=source, rayons=" | ".join(RAYONS),
-                                              units=" | ".join(u for u in UNITS if u)), image))
+                                              units=" | ".join(u for u in UNITS if u)), image,
+                                url=source_url if page is None else None))
     draft["source"] = source_url or ("Photo" if image else "")
     draft["photo"] = photo
     return draft
@@ -311,7 +344,8 @@ class Handler(BaseHTTPRequestHandler):
                     data = load()
                 return self._send(200, data)
         except Exception as e:  # noqa: BLE001
-            return self._send(502, {"error": str(e)})
+            log("erreur %s : %r" % (api, e))
+            return self._send(500, {"error": str(e) or e.__class__.__name__})
         self._send(404, {"error": "inconnu"})
 
     def do_PUT(self):
@@ -391,13 +425,17 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = self._body()
             if api == "import":
-                return self._send(200, import_recipe(body))
+                t0 = time.time()
+                draft = import_recipe(body)
+                log("import ok en %.0f s" % (time.time() - t0))
+                return self._send(200, draft)
             if api == "ha/add":
                 return self._send(200, ha_add([str(x)[:120] for x in body.get("items") or []]))
             if api == "ha/complete":
                 return self._send(200, ha_complete([str(x) for x in body.get("items") or []]))
         except Exception as e:  # noqa: BLE001
-            return self._send(502, {"error": str(e)})
+            log("erreur %s : %r" % (api, e))
+            return self._send(500, {"error": str(e) or e.__class__.__name__})
         self._send(404, {"error": "inconnu"})
 
 

@@ -163,7 +163,7 @@ const SAISONS=["Hiver","Printemps","Été","Automne"];
 function saisonDuMois(m){return [0,0,1,1,1,2,2,2,3,3,3,0][m]}
 let saison=SAISONS[saisonDuMois(new Date().getMonth())];
 const DAYS=["Lundi","Mardi","Mercredi","Jeudi","Vendredi","Samedi","Dimanche"];
-const api=async(m,p,b)=>{const r=await fetch("api/"+p,{method:m,headers:b?{"Content-Type":"application/json"}:{},body:b?JSON.stringify(b):undefined});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||("Erreur "+r.status));return j};
+const api=async(m,p,b)=>{const r=await fetch("api/"+p,{method:m,headers:b?{"Content-Type":"application/json"}:{},body:b?JSON.stringify(b):undefined});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||(r.status>=502?"Le module n'a pas répondu à temps (erreur "+r.status+"). Réessayez, ou collez le texte de la recette.":"Erreur "+r.status));return j};
 let db=true, recipes={}, plans={}, plan=null, staples=[], current=null;
 const $=s=>document.querySelector(s);
 const inSeason=r=>!Array.isArray(r.saisons)||!r.saisons.length||r.saisons.includes(saison);
