@@ -217,14 +217,16 @@ def pick_model(key):
              if "generateContent" in (m.get("supportedGenerationMethods") or [])]
     log("modèles Gemini disponibles : %s" % ", ".join(names))
 
-    def score(n):
-        bad = any(w in n for w in ("lite", "image", "tts", "live", "audio", "embedding", "thinking", "exp"))
-        ver = [int(x) for x in re.findall(r"gemini-(\d+)(?:\.(\d+))?", n)[0] if x] if n.startswith("gemini-") else [0]
-        return ("flash" in n, not bad, "preview" not in n, ver, -len(n))
-    best = max(names, key=score, default=None)
-    if not best or "flash" not in best:
-        raise ValueError("Aucun modèle Gemini utilisable avec cette clé.")
-    return best
+    plain = []
+    for n in names:
+        m = re.fullmatch(r"gemini-(\d+)(?:\.(\d+))?-flash", n)
+        if m:
+            plain.append(((int(m.group(1)), int(m.group(2) or 0)), n))
+    if plain:
+        return max(plain)[1]
+    if "gemini-flash-latest" in names:
+        return "gemini-flash-latest"
+    raise ValueError("Aucun modèle Gemini utilisable avec cette clé.")
 
 
 def gemini(prompt, image=None, url=None, _retry=True):
