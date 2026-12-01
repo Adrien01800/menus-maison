@@ -204,17 +204,41 @@ def parse_json_text(text):
     return json.loads(m.group(0) if m else text)
 
 
-def gemini(prompt, image=None, url=None):
+GEMINI = "https://generativelanguage.googleapis.com/v1beta/"
+_model_auto = {}  # modèle demandé -> modèle de remplacement trouvé
+
+
+def pick_model(key):
+    """Choisit le meilleur modèle « flash » stable que la clé peut utiliser."""
+    req = urllib.request.Request(GEMINI + "models?pageSize=200", headers={"x-goog-api-key": key})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        models = json.loads(r.read()).get("models") or []
+    names = [m["name"].split("/", 1)[-1] for m in models
+             if "generateContent" in (m.get("supportedGenerationMethods") or [])]
+    log("modèles Gemini disponibles : %s" % ", ".join(names))
+
+    def score(n):
+        bad = any(w in n for w in ("lite", "image", "tts", "live", "audio", "embedding", "thinking", "exp"))
+        ver = [int(x) for x in re.findall(r"gemini-(\d+)(?:\.(\d+))?", n)[0] if x] if n.startswith("gemini-") else [0]
+        return ("flash" in n, not bad, "preview" not in n, ver, -len(n))
+    best = max(names, key=score, default=None)
+    if not best or "flash" not in best:
+        raise ValueError("Aucun modèle Gemini utilisable avec cette clé.")
+    return best
+
+
+def gemini(prompt, image=None, url=None, _retry=True):
     opts = options()
     key = opts.get("gemini_api_key") or ""
     if not key:
         raise ValueError("Ajoutez la clé Gemini dans les réglages du module (onglet Configuration).")
-    model = opts.get("gemini_model") or "gemini-2.5-flash"
+    wanted = opts.get("gemini_model") or "gemini-2.5-flash"
+    model = _model_auto.get(wanted, wanted)
     parts = [{"text": prompt}]
     if image:
         parts.append({"inline_data": {"mime_type": image["mime"], "data": image["data"]}})
     gen = {"temperature": 0.2}
-    if "2.5-flash" in model:
+    if model.startswith("gemini-2.5-flash"):
         gen["thinkingConfig"] = {"thinkingBudget": 0}  # plus rapide, suffisant ici
     body = {"contents": [{"parts": parts}], "generationConfig": gen}
     if url:
@@ -223,7 +247,7 @@ def gemini(prompt, image=None, url=None):
     else:
         gen["responseMimeType"] = "application/json"
     req = urllib.request.Request(
-        "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent" % urllib.parse.quote(model),
+        GEMINI + "models/%s:generateContent" % urllib.parse.quote(model),
         data=json.dumps(body).encode(), method="POST",
         headers={"Content-Type": "application/json", "x-goog-api-key": key})
     try:
@@ -231,9 +255,14 @@ def gemini(prompt, image=None, url=None):
             res = json.loads(r.read())
     except urllib.error.HTTPError as e:
         detail = e.read().decode("utf-8", "ignore")[:300]
+        log("Gemini %s (%s) : %s" % (e.code, model, detail))
+        if e.code == 404 and _retry:
+            new = pick_model(key)
+            log("modèle « %s » introuvable, remplacé par « %s »" % (model, new))
+            _model_auto[wanted] = new
+            return gemini(prompt, image, url, _retry=False)
         if e.code == 404:
             raise ValueError("Modèle Gemini « %s » introuvable : changez gemini_model dans les réglages." % model)
-        log("Gemini %s : %s" % (e.code, detail))
         raise ValueError("Gemini a refusé la demande (%s). %s" % (e.code, detail))
     except (TimeoutError, urllib.error.URLError) as e:
         log("Gemini injoignable : %r" % e)
